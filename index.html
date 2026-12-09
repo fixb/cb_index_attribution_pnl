@@ -303,7 +303,8 @@
       <strong>Dividendes</strong> = −q × rendement du dividende × jours/365 (payés au prêteur sur le short)<br>
       <strong>Emprunt du titre</strong> = −q × coût d'emprunt × jours/365<br>
       <strong>Rémunération du short</strong> = +q × (taux sans risque − décote) × jours/365, sur le produit de la vente<br>
-      <strong>Financement</strong> = −(taux sans risque + spread) × jours/365, la CB étant financée en repo (désactivable). Taux sans risque = niveau de la devise de l'obligation à T₀ dans le tableau de taux (0 s'il manque, signalé)<br>
+      <strong>Levier</strong> L = exposition longue CB en multiple de la NAV, constant (recalibré chaque jour) : toutes les jambes sont multipliées par L et exprimées en % de la NAV ; exposition brute = L × (1 + q), nette = L × (1 − q). L = 1 : rendement sur le prix CB<br>
+      <strong>Financement</strong> = −L × f × (taux sans risque + spread) × jours/365, avec f = 100 % si la CB est financée en totalité (rendement en excès du cash, défaut), sinon f = (L − 1)/L (seule la part empruntée est financée). Taux sans risque = niveau de la devise de l'obligation à T₀ dans le tableau de taux (0 s'il manque, signalé)<br>
       <strong>Couvertures optionnelles</strong> : change (défaut : le rendement est calculé en devise locale, sans jambe FX), taux et crédit (la jambe correspondante est neutralisée)<br>
       Gamma, Vega, Carry et, sauf couverture, Crédit, Taux et FX sont repris de l'attribution de l'index. <strong>Résiduel</strong> = rendement CB − Σ jambes CB, identique à celui de l'index (hors terme croisé FX si le change est couvert)
     </div>
@@ -1147,13 +1148,13 @@ document.getElementById('mExportCSV').addEventListener('click',()=>{if(mCumData)
 // ═══════════════════════════════════════════════════════════════════════
 // Toutes les jambes sont en % du prix CB T₀ (comme l'index), pondérées par le poids T₀.
 // q = part de la valeur CB vendue à découvert = h × Δ/100 × Parité₀ / CB₀.
-const ARB_DEF={hedge:100,div:0,borrow:0.35,finSpread:50,rebSpread:25,finance:true,fxHedge:true,rateHedge:false,creditHedge:false};
+const ARB_DEF={lev:1,hedge:100,div:0,borrow:0.35,finSpread:50,rebSpread:25,finance:true,fxHedge:true,rateHedge:false,creditHedge:false};
 let arbP={...ARB_DEF},arbIsinText='',arbIsin={};
 const ARB_LEGS=['aTotal','aEquity','aHedge','aGamma','aCredit','aVega','aRate','aCarry','aFX','aDiv','aBorrow','aRebate','aFunding','aResidual'];
 const ARB_LBL={aTotal:'Total',aEquity:'Equity CB',aHedge:'Couv. delta',aGamma:'Gamma',aCredit:'Crédit',aVega:'Vega',aRate:'Taux',aCarry:'Carry',aFX:'FX',
   aDiv:'Dividendes',aBorrow:'Emprunt titre',aRebate:'Rémun. short',aFunding:'Financement',aResidual:'Résiduel'};
 const ARB_SHORT={aEquity:'Eq. CB',aHedge:'Couv. Δ',aDiv:'Div.',aBorrow:'Empr.',aRebate:'Rémun.',aFunding:'Financ.',aResidual:'Rés.'};
-const ARB_NUM_KEYS=['hedge','div','borrow','finSpread','rebSpread'],ARB_BOOL_KEYS=['finance','fxHedge','rateHedge','creditHedge'];
+const ARB_NUM_KEYS=['lev','hedge','div','borrow','finSpread','rebSpread'],ARB_BOOL_KEYS=['finance','fxHedge','rateHedge','creditHedge'];
 const arbNum=v=>{const x=parseFloat(String(v??'').trim().replace(',','.'));return isNaN(x)?null:x};
 // Surcharges par titre collées depuis Excel : ISIN (ou MACE ID), Div (%), Emprunt (%), Couverture (% du delta), colonnes vides = défaut.
 // En-tête facultatif (repéré par les mots div / borrow|emprunt|prêt / hedge|couv) ; sinon ordre ISIN, Div, Emprunt, Couverture.
@@ -1173,7 +1174,12 @@ function arbParamsFor(r){const o=arbOverride(r)||{};const pick=k=>o[k]!=null?o[k
 function arbRf(ccy,d0){const sc=rateSeriesCcy(ccy);return(sc!=null&&d0)?rateLevelAt(sc,d0):null}
 
 // results : sortie de computeAttr pour une période [d0, d0+days]
+// Levier : long CB = lev × NAV, recalibré chaque jour. Toutes les jambes sont multipliées par lev (rendement en % de la NAV).
+// Part de la position longue financée : 100 % si « CB financée » (rendement en excès du cash), sinon (lev−1)/lev (seul l'emprunt est financé).
+const arbLev=()=>(arbP.lev>0?arbP.lev:1);
+const arbFundedFrac=()=>{const lv=arbLev();return arbP.finance?1:Math.max(0,(lv-1)/lv)};
 function computeArb(results,d0){
+  const lev=arbLev(),fFrac=arbFundedFrac();
   return results.map(r=>{
     const p=arbParamsFor(r),yr=(r.days||0)/365,w=r.w||0;
     const q=(r.validP&&r.cbPrice>0)?(p.hedge/100)*((isNaN(r.delta)?0:r.delta||0)/100)*((isNaN(r.parity)?0:r.parity||0))/r.cbPrice:0;
@@ -1183,10 +1189,11 @@ function computeArb(results,d0){
       aCredit:arbP.creditHedge?0:r.creditContrib,aVega:r.vegaContrib,aRate:arbP.rateHedge?0:r.rateContrib,aCarry:r.carryContrib,
       aFX:arbP.fxHedge?0:r.fxContrib,
       aDiv:-q*p.div*yr,aBorrow:-q*p.borrow*yr,aRebate:q*(rfv-arbP.rebSpread/100)*yr,
-      aFunding:(r.validP&&arbP.finance)?-(rfv+arbP.finSpread/100)*yr:0};
+      aFunding:r.validP?-fFrac*(rfv+arbP.finSpread/100)*yr:0};
     // Rendement CB : en devise locale si le change est couvert, sinon en devise index (comme l'attribution de l'index)
     const base=!r.validP?0:arbP.fxHedge?r.cbRetPct+r.carryContrib:r.totRetPct;
     L.aResidual=base-(r.eqContrib+r.gammaContrib+r.creditContrib+r.vegaContrib+r.rateContrib+r.carryContrib+(arbP.fxHedge?0:r.fxContrib));
+    Object.keys(L).forEach(k=>L[k]*=lev);
     const ret=Object.values(L).reduce((a,b)=>a+b,0);
     const o={maceId:r.maceId,isin:r.isin,issue:r.issue,sector:r.sector,region:r.region,bondCcy:r.bondCcy,coupon:r.coupon,maturity:r.maturity,
       weight:r.weight,w,delta:r.delta,leftIndex:r.leftIndex,cbPnl:r.cbPnl,hedgeRetPct:r.validP?hedgeRet:0,
@@ -1226,6 +1233,7 @@ function arbSectionHTML(p){
     <details class="rates-box arb-params" id="${p}ArbParams"><summary>⚙ Paramètres de la stratégie <span class="rates-status" id="${p}ArbStatus"></span></summary>
       <div class="rates-body">
         <div class="rates-row">
+          ${num('lev','Levier','× NAV','Exposition longue CB en multiple de la NAV (1 = rendement sur le prix CB)')}
           ${num('hedge','Couverture','% du Δ','Ratio de couverture : 100 % = delta neutre')}
           ${num('div','Dividende','%/an','Rendement du dividende par défaut, payé sur le short')}
           ${num('borrow','Emprunt titre','%/an','Coût d\'emprunt du titre par défaut')}
@@ -1233,7 +1241,7 @@ function arbSectionHTML(p){
           ${num('finSpread','Spread financement','bp','Financement de la CB = taux sans risque + spread')}
         </div>
         <div class="rates-row">
-          ${ck('finance','CB financée (repo)','Déduit le coût de financement de la position longue')}
+          ${ck('finance','CB financée à 100 % (repo)','Coché : toute la position longue est financée (rendement en excès du cash). Décoché : seule la part empruntée (levier − 1) est financée')}
           ${ck('fxHedge','Change couvert','Rendement en devise locale, sans jambe FX')}
           ${ck('rateHedge','Taux couverts','Neutralise la jambe taux (swap / future)')}
           ${ck('creditHedge','Crédit couvert','Neutralise la jambe crédit (CDS)')}
@@ -1252,7 +1260,7 @@ function setupArbSection(p){
   const host=document.getElementById(p+'ArbHost');host.innerHTML=arbSectionHTML(p);
   host.querySelector('textarea.arb-isin').value=arbIsinText;
   host.querySelectorAll('input.arb-in').forEach(inp=>{
-    inp.addEventListener('change',()=>{const k=inp.dataset.k;const v=arbNum(inp.value);arbP[k]=v==null?ARB_DEF[k]:v;
+    inp.addEventListener('change',()=>{const k=inp.dataset.k;let v=arbNum(inp.value);if(k==='lev'&&!(v>0))v=null;arbP[k]=v==null?ARB_DEF[k]:v;
       document.querySelectorAll(`input.arb-in[data-k="${k}"]`).forEach(x=>x.value=arbP[k]);saveArbPrefs();rerenderArb()});
     inp.addEventListener('keydown',e=>{if(e.key==='Enter')inp.blur()})});
   host.querySelectorAll('input.arb-cb').forEach(cb=>cb.addEventListener('change',()=>{const k=cb.dataset.k;arbP[k]=cb.checked;
@@ -1265,8 +1273,8 @@ function saveArbPrefs(){try{localStorage.setItem('cbattr_arb',JSON.stringify({p:
 function rerenderArb(){if(dData)renderArb('d');if(mCumData)renderArb('m')}
 function arbStatusText(p,t,rows){
   const nO=rows.filter(r=>r.ovr).length;
-  const parts=[`Couverture ${arbP.hedge}% du Δ`,`div ${arbP.div}%`,`emprunt ${arbP.borrow}%`,`rémun. short rf−${arbP.rebSpread}bp`,
-    arbP.finance?`financement rf+${arbP.finSpread}bp`:'CB non financée',arbP.fxHedge?'change couvert':'change ouvert'];
+  const parts=[`Levier ×${arbLev()}`,`Couverture ${arbP.hedge}% du Δ`,`div ${arbP.div}%`,`emprunt ${arbP.borrow}%`,`rémun. short rf−${arbP.rebSpread}bp`,
+    arbP.finance?`financement rf+${arbP.finSpread}bp sur 100 % du long`:(arbLev()>1?`financement rf+${arbP.finSpread}bp sur la part empruntée (${(arbFundedFrac()*100).toFixed(0)}% du long)`:'CB non financée'),arbP.fxHedge?'change couvert':'change ouvert'];
   if(arbP.rateHedge)parts.push('taux couverts');if(arbP.creditHedge)parts.push('crédit couvert');
   if(Object.keys(arbIsin).length)parts.push(`${Object.keys(arbIsin).length} surcharges (${nO} titres appariés)`);
   let warn=false;if(t.rfCov<99.95){parts.push(`⚠ taux sans risque connu pour ${t.rfCov.toFixed(1)}% du poids (0 % ailleurs)`);warn=true}
@@ -1278,13 +1286,15 @@ function renderArb(p){
   else{const m=computeArbMonthly(mCumData.daily);arbData.m=m;t=m.t;rows=m.bonds}
   const st=arbStatusText(p,t,rows);setRateStatus(p+'ArbStatus',st.text,st.cls);
   const cost=t.aDiv+t.aBorrow+t.aRebate;
-  renderCards(p+'ArbCards',[{label:'Total Arbitrage',value:t.aTotal,sub:p==='m'?arbData.m.days.length+' jours composés':rows.length+' positions'},
+  renderCards(p+'ArbCards',[{label:'Total Arbitrage',value:t.aTotal,sub:(arbLev()!==1?'levier ×'+arbLev()+' · ':'')+(p==='m'?arbData.m.days.length+' jours composés':rows.length+' positions')},
     {label:'Equity net',value:t.aEquity+t.aHedge,sub:'CB Δ '+fP(t.aEquity)+' / couv. '+fP(t.aHedge)},{label:'Gamma',value:t.aGamma},{label:'Vega',value:t.aVega},
     {label:'Crédit',value:t.aCredit,sub:arbP.creditHedge?'couvert':''},{label:'Taux',value:t.aRate,sub:arbP.rateHedge?'couverts':''},{label:'Carry',value:t.aCarry},
     {label:'Coûts du short',value:cost,sub:'div '+fP(t.aDiv)+' · empr. '+fP(t.aBorrow)+' · rémun. '+fP(t.aRebate)},
     {label:'Financement',value:t.aFunding},{label:'FX',value:t.aFX,sub:arbP.fxHedge?'couvert':''},{label:'Résiduel',value:t.aResidual,sub:'Theta/convexité/autre'}]);
   const idx=p==='d'?sumResults(dData.results).wtdTotal:monthlyTotals(mCumData.daily).wtdTotal;
-  document.getElementById(p+'ArbStats').innerHTML=`<span>Short moyen : <strong style="color:#e2e8f0">${fmt(t.shortPct,1)}%</strong> de la valeur CB</span>`+
+  const lev=arbLev(),qm=t.shortPct/100;
+  document.getElementById(p+'ArbStats').innerHTML=`<span>Levier : <strong style="color:#e2e8f0">×${fmt(lev,2)}</strong> — long ${fmt(lev*100,0)}% · short ${fmt(lev*qm*100,0)}% · brut ${fmt(lev*(1+qm)*100,0)}% · net ${fmt(lev*(1-qm)*100,0)}% de la NAV</span>`+
+    `<span>Short moyen : <strong style="color:#e2e8f0">${fmt(t.shortPct,1)}%</strong> de la valeur CB</span>`+
     `<span>Equity CB : <strong class="${cc(t.aEquity)}">${fP(t.aEquity)}</strong> bps</span><span>Couverture : <strong class="${cc(t.aHedge)}">${fP(t.aHedge)}</strong> bps</span>`+
     `<span>Index : <strong class="${cc(idx)}">${fP(idx)}</strong> bps</span><span>Arbitrage − Index : <strong class="${cc(t.aTotal-idx)}">${fP(t.aTotal-idx)}</strong> bps</span>`;
   renderWF(p+'ArbWf',ARB_LEGS.filter(k=>k!=='aTotal').map(k=>({label:ARB_SHORT[k]||ARB_LBL[k],v:t[k]})).concat([{label:'TOTAL',v:t.aTotal,isTotal:true}]));
@@ -1306,8 +1316,8 @@ function renderArbTab(p){
 // Export Excel : feuilles « Arbitrage » (paramètres, jambes, jour par jour en mensuel) et « Arbitrage Détail »
 function appendArbSheets(wb,p){
   const a=arbData[p];if(!a)return;const t=a.t;const rows=p==='d'?a.rows:a.bonds;
-  const s=[['Stratégie d\'arbitrage — long CB / short action'],[],['Paramètre','Valeur'],['Couverture (% du delta)',arbP.hedge],['Dividende défaut (%/an)',arbP.div],['Emprunt titre défaut (%/an)',arbP.borrow],
-    ['Décote rémunération short (bp)',arbP.rebSpread],['Spread financement (bp)',arbP.finSpread],['CB financée',arbP.finance?'oui':'non'],['Change couvert',arbP.fxHedge?'oui':'non'],
+  const s=[['Stratégie d\'arbitrage — long CB / short action'],[],['Paramètre','Valeur'],['Levier (× NAV)',arbLev()],['Exposition brute (% NAV)',arbLev()*(1+t.shortPct/100)*100],['Exposition nette (% NAV)',arbLev()*(1-t.shortPct/100)*100],['Couverture (% du delta)',arbP.hedge],['Dividende défaut (%/an)',arbP.div],['Emprunt titre défaut (%/an)',arbP.borrow],
+    ['Décote rémunération short (bp)',arbP.rebSpread],['Spread financement (bp)',arbP.finSpread],['CB financée à 100 %',arbP.finance?'oui':'non (part empruntée seulement)'],['Change couvert',arbP.fxHedge?'oui':'non'],
     ['Taux couverts',arbP.rateHedge?'oui':'non'],['Crédit couvert',arbP.creditHedge?'oui':'non'],['Surcharges par titre',Object.keys(arbIsin).length],[],
     ['Jambe','Contribution (bps)'],...ARB_LEGS.filter(k=>k!=='aTotal').map(k=>[ARB_LBL[k],t[k]*100]),['Total Arbitrage',t.aTotal*100],['Short moyen (% valeur CB)',t.shortPct]];
   if(p==='m'){s.push([],['Date',...ARB_LEGS.map(k=>ARB_LBL[k]+'(bps)'),'Short%']);a.days.forEach(d=>s.push([d.date,...ARB_LEGS.map(k=>d[k]*100),d.shortPct]))}
@@ -1316,7 +1326,7 @@ function appendArbSheets(wb,p){
   [...rows].sort((x,y)=>y.aTotal-x.aTotal).forEach(r=>det.push([bondLabel(r),r.isin,r.sector,r.region,r.bondCcy,num0(r.weight),num0(r.shortPct),num0(r.hedgeRatio),num0(r.div),num0(r.borrow),...ARB_LEGS.map(k=>(r[k]||0)*100)]));
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(det),'Arbitrage Détail')}
 try{const sv=JSON.parse(localStorage.getItem('cbattr_arb')||'null');if(sv){
-  ARB_NUM_KEYS.forEach(k=>{if(typeof sv.p?.[k]==='number'&&!isNaN(sv.p[k]))arbP[k]=sv.p[k]});ARB_BOOL_KEYS.forEach(k=>{if(typeof sv.p?.[k]==='boolean')arbP[k]=sv.p[k]});
+  ARB_NUM_KEYS.forEach(k=>{if(typeof sv.p?.[k]==='number'&&!isNaN(sv.p[k])&&(k!=='lev'||sv.p[k]>0))arbP[k]=sv.p[k]});ARB_BOOL_KEYS.forEach(k=>{if(typeof sv.p?.[k]==='boolean')arbP[k]=sv.p[k]});
   if(typeof sv.isin==='string'){arbIsinText=sv.isin;arbIsin=parseArbIsin(arbIsinText)}}}catch(e){}
 
 // ═══════════════════════════════════════════════════════════════════════

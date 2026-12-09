@@ -123,6 +123,17 @@ await page.evaluate(()=>document.getElementById('dArbParams').open=true);
 await page.fill('#dArbParams input.arb-in[data-k="hedge"]','50');await page.press('#dArbParams input.arb-in[data-k="hedge"]','Enter');
 ad=await arbD();aU=ad.rows.find(x=>x.bondCcy==='USD');near(aU.shortPct,0.6*90/100*50,1e-9,'arb : couverture 50 %');
 await page.fill('#dArbParams input.arb-in[data-k="hedge"]','100');await page.press('#dArbParams input.arb-in[data-k="hedge"]','Enter');
+// Levier ×3 : jambes ×3 ; CB financée à 100 % → financement ×3 ; décoché → seule la part empruntée (2/3 du long)
+const base1=(await arbD()).rows.find(x=>x.bondCcy==='USD');
+const setLev=async v=>{await page.fill('#dArbParams input.arb-in[data-k="lev"]',v);await page.press('#dArbParams input.arb-in[data-k="lev"]','Enter')};
+await setLev('3');ad=await arbD();aU=ad.rows.find(x=>x.bondCcy==='USD');
+for(const k of[...ad.legs,'aTotal'])near(aU[k],3*base1[k],1e-12,'levier ×3 '+k);
+assert.ok((await page.textContent('#dArbStats')).includes('×3.00'),'levier affiché');
+await page.click('#dArbParams input.arb-cb[data-k="finance"]');ad=await arbD();aU=ad.rows.find(x=>x.bondCcy==='USD');
+near(aU.aFunding,0.4*-2*(3.62+0.5)/365,1e-12,'financement part empruntée (L−1)');
+await setLev('1');ad=await arbD();near(ad.rows.find(x=>x.bondCcy==='USD').aFunding,0,1e-15,'L=1 non financée');
+await page.click('#dArbParams input.arb-cb[data-k="finance"]');await setLev('0');
+assert.strictEqual(await page.inputValue('#dArbParams input.arb-in[data-k="lev"]'),'1','levier ≤ 0 → défaut 1');
 await page.fill('#dArbParams textarea.arb-isin','ISIN\tDiv\tEmprunt\nUS0001\t2\t1');
 ad=await arbD();aU=ad.rows.find(x=>x.bondCcy==='USD');assert.ok(aU.ovr&&aU.div===2&&aU.borrow===1,'arb : surcharge ISIN');
 near(aU.aDiv,0.4*-(0.6*90/100)*2/365,1e-12,'arb : dividende surchargé');
