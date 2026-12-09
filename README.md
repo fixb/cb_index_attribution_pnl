@@ -24,6 +24,22 @@ Toutes les contributions sont en rendement (% du prix CB en T₀) pondéré par 
 
 Le détail des conventions est dans la section « Méthodologie de calcul » en bas de la page.
 
+## Stratégie d'arbitrage (long CB / short action)
+
+Section affichée sous les résultats des deux modes : chaque CB de l'index est détenue avec une vente à découvert de l'action, recalibrée chaque jour sur le delta T₀. Rendement en % du prix CB T₀, mêmes pondérations que l'index ; en mensuel, chaînage Carino propre à la stratégie. Onglets par secteur, région, émetteur et détail ; feuilles « Arbitrage » et « Arbitrage Détail » dans les exports Excel.
+
+| Jambe | Formule |
+|---|---|
+| Part vendue à découvert q | h × (Delta/100) × Parité₀ / CB₀, h = ratio de couverture (100 % = delta neutre) |
+| Couverture delta | −q × ΔAction/Action (repli sur ΔParité/Parité) |
+| Dividendes | −q × rendement du dividende × jours/365 |
+| Emprunt du titre | −q × coût d'emprunt × jours/365 |
+| Rémunération du short | +q × (taux sans risque − décote) × jours/365 |
+| Financement | −(taux sans risque + spread) × jours/365 (CB financée en repo, désactivable) |
+| Gamma, Vega, Carry, Crédit, Taux, FX | Repris de l'attribution de l'index ; change couvert par défaut (rendement en devise locale), taux et crédit neutralisables |
+
+Paramètres par défaut : couverture 100 %, dividende 0 %, emprunt 0,35 %, décote 25 bp, spread de financement 50 bp. Ils sont surchargeables par ISIN ou MACE ID (tableau collé depuis Excel : ISIN, Div, Emprunt, Couverture). Taux sans risque lus dans le tableau de niveaux de la section Taux.
+
 ## Tests
 
 Tests fonctionnels en Chromium headless (Playwright) : génération de fichiers UCBINDEX synthétiques, vérification des formules de chaque jambe, de l'identité Σ jambes = rendement total, du chaînage Carino, des exports et de l'interface.

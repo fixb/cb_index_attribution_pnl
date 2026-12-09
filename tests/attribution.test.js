@@ -104,8 +104,29 @@ for(const lab of['Taux','Carry','Résiduel'])assert.ok((await page.textContent('
 for(const t of['sector','region','issuer','top','detail']){await page.click(`#dTabs .tab[data-tab="${t}"]`);const h=await page.textContent('#dTabContent thead');assert.ok(/Taux|Wtd Tx/.test(h)&&/Carry|Wtd Cy/.test(h),'colonnes '+t)}
 // Export Excel journalier (intercepté)
 const xl=await page.evaluate(()=>{const out={};const o=XLSX.writeFile;XLSX.writeFile=wb=>{wb.SheetNames.forEach(n=>out[n]=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1}))};document.getElementById('dExportXL').click();XLSX.writeFile=o;return out});
-assert.deepStrictEqual(Object.keys(xl),['Résumé','Par Secteur','Par Région','Par Émetteur','Détail Obligations','Taux'],'feuilles export journalier');
+assert.deepStrictEqual(Object.keys(xl),['Résumé','Par Secteur','Par Région','Par Émetteur','Détail Obligations','Taux','Arbitrage','Arbitrage Détail'],'feuilles export journalier');
 assert.ok(xl['Détail Obligations'][0].includes('Parité%')&&xl['Détail Obligations'][0].includes('Wtd Carry(bps)'),'colonnes détail');
+// ── Stratégie d'arbitrage (journalier) : long CB / short action, delta neutre par défaut
+const arbD=()=>page.evaluate(()=>{const legs=ARB_LEGS.filter(k=>k!=='aTotal');return{rows:arbData.d.rows,t:arbData.d.t,legs}});
+let ad=await arbD();let aU=ad.rows.find(x=>x.bondCcy==='USD');
+near(aU.shortPct,0.6*90/100*100,1e-9,'arb : part vendue à découvert q');
+near(aU.aEquity+aU.aHedge,0,1e-9,'arb : equity net nul en delta neutre (parité = action)');
+near(aU.aBorrow,0.4*-(0.6*90/100)*0.35/365,1e-12,'arb : coût d\'emprunt');
+for(const x of ad.rows)near(ad.legs.reduce((s,k)=>s+x[k],0),x.aTotal,1e-12,'arb : identité jambes '+x.bondCcy);
+near(ad.t.aTotal,ad.rows.reduce((s,x)=>s+x.aTotal,0),1e-12,'arb : total');
+assert.ok((await page.textContent('#dArbCards')).includes('Total Arbitrage'),'arb : cartes');
+assert.ok(xl['Arbitrage'].some(row=>row[0]==='Total Arbitrage'),'arb : export');
+await page.evaluate(()=>document.getElementById('dArbParams').open=true);
+await page.fill('#dArbParams input.arb-in[data-k="hedge"]','50');await page.press('#dArbParams input.arb-in[data-k="hedge"]','Enter');
+ad=await arbD();aU=ad.rows.find(x=>x.bondCcy==='USD');near(aU.shortPct,0.6*90/100*50,1e-9,'arb : couverture 50 %');
+await page.fill('#dArbParams input.arb-in[data-k="hedge"]','100');await page.press('#dArbParams input.arb-in[data-k="hedge"]','Enter');
+await page.fill('#dArbParams textarea.arb-isin','ISIN\tDiv\tEmprunt\nUS0001\t2\t1');
+ad=await arbD();aU=ad.rows.find(x=>x.bondCcy==='USD');assert.ok(aU.ovr&&aU.div===2&&aU.borrow===1,'arb : surcharge ISIN');
+near(aU.aDiv,0.4*-(0.6*90/100)*2/365,1e-12,'arb : dividende surchargé');
+await page.click('#dArbParams input.arb-cb[data-k="fxHedge"]');ad=await arbD();
+for(const x of ad.rows){const b=(await byCcy())[x.bondCcy];near(x.aFX,b.wtdFX,1e-12,'arb : FX ouvert '+x.bondCcy)}
+await page.click('#dArbParams input.arb-cb[data-k="fxHedge"]');await page.fill('#dArbParams textarea.arb-isin','');
+for(const t of['sector','region','issuer','detail']){await page.click(`#dArbTabs .tab[data-tab="${t}"]`);assert.ok((await page.textContent('#dArbTabContent thead')).includes('Couv. delta'),'arb : onglet '+t)}
 // Avertissement dates : T1 antérieur à T0
 await page.setInputFiles('#inputT1',f0);await page.setInputFiles('#inputT0',f1);
 await page.waitForFunction(()=>dDates.t0==='2026-09-01'&&dDates.t1==='2026-08-31');
@@ -147,7 +168,13 @@ const lastRow=await page.evaluate(()=>{const tr=[...document.querySelectorAll('#
 assert.ok(lastRow[0].startsWith('Σ Cumulé')&&lastRow.includes(expBps),'Σ Cumulé Carino = total CB ('+lastRow.join('|')+')');
 // Export mensuel
 const xm=await page.evaluate(()=>{const out={};const o=XLSX.writeFile;XLSX.writeFile=wb=>{wb.SheetNames.forEach(n=>out[n]=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1}))};document.getElementById('mExportXL').click();XLSX.writeFile=o;return out});
-assert.deepStrictEqual(Object.keys(xm),['Résumé','Jour par Jour','Taux','Par Secteur','Par Région','Par Émetteur','Détail Obligations'],'feuilles export mensuel');
+assert.deepStrictEqual(Object.keys(xm),['Résumé','Jour par Jour','Taux','Par Secteur','Par Région','Par Émetteur','Détail Obligations','Arbitrage','Arbitrage Détail'],'feuilles export mensuel');
+// Arbitrage mensuel : chaînage Carino propre à la stratégie
+const am=await page.evaluate(()=>({t:arbData.m.t,days:arbData.m.days.map(d=>d.aTotal),bonds:arbData.m.bonds.map(b=>b.aTotal),legs:ARB_LEGS.filter(k=>k!=='aTotal')}));
+near(am.t.aTotal,(am.days.reduce((p,r)=>p*(1+r/100),1)-1)*100,1e-9,'arb mensuel : total composé');
+near(am.legs.reduce((s,k)=>s+am.t[k],0),am.t.aTotal,1e-9,'arb mensuel : identité');
+near(am.bonds.reduce((s,x)=>s+x,0),am.t.aTotal,1e-9,'arb mensuel : Σ obligations');
+await page.click('#mArbTabs .tab[data-tab="daily"]');assert.strictEqual(await page.locator('#mArbTabContent tbody tr').count(),2,'arb mensuel : jour par jour');
 near(xm['Jour par Jour'][1][1],m.daily[0].wtdTotal*100,1e-9,'export jour 1 total bps');
 // Persistance
 await page.reload();await page.waitForFunction(()=>window.XLSX&&window.Chart);
