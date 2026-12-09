@@ -35,10 +35,11 @@ Section affichée sous les résultats des deux modes : chaque CB de l'index est 
 | Dividendes | −q × rendement du dividende × jours/365 |
 | Emprunt du titre | −q × coût d'emprunt × jours/365 |
 | Rémunération du short | +q × (taux sans risque − décote) × jours/365 |
-| Financement | −(taux sans risque + spread) × jours/365 (CB financée en repo, désactivable) |
+| Levier L | Exposition longue en multiple de la NAV : toutes les jambes × L (rendement en % de la NAV) ; brut L × (1 + q), net L × (1 − q) |
+| Financement | −L × f × (taux sans risque + spread) × jours/365 ; f = 100 % (CB financée en totalité, défaut) ou (L − 1)/L (part empruntée seulement) |
 | Gamma, Vega, Carry, Crédit, Taux, FX | Repris de l'attribution de l'index ; change couvert par défaut (rendement en devise locale), taux et crédit neutralisables |
 
-Paramètres par défaut : couverture 100 %, dividende 0 %, emprunt 0,35 %, décote 25 bp, spread de financement 50 bp. Ils sont surchargeables par ISIN ou MACE ID (tableau collé depuis Excel : ISIN, Div, Emprunt, Couverture). Taux sans risque lus dans le tableau de niveaux de la section Taux.
+Paramètres par défaut : levier ×1, couverture 100 %, dividende 0 %, emprunt 0,35 %, décote 25 bp, spread de financement 50 bp. Ils sont surchargeables par ISIN ou MACE ID (tableau collé depuis Excel : ISIN, Div, Emprunt, Couverture). Taux sans risque lus dans le tableau de niveaux de la section Taux.
 
 ## Tests
 
