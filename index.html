@@ -344,6 +344,9 @@ function parseIndexFile(buffer,fileName){
 let rateLevels={},rateSens='cbdur';
 function parseDateAny(v){
   if(v instanceof Date&&!isNaN(v))return v.toISOString().slice(0,10);
+  // Numéro de série Excel (cellule numérique sans format date) : jours depuis le 1899-12-30
+  if(typeof v==='number'||/^\d{5}(\.\d+)?$/.test(String(v??'').trim())){const n=Number(v);
+    if(n>20000&&n<100000)return new Date(Date.UTC(1899,11,30)+Math.round(n)*86400000).toISOString().slice(0,10);}
   const s=String(v??'').trim();let m;
   if((m=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/)))return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
   if((m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/)))return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');
@@ -553,7 +556,14 @@ function bondLabel(r){
   if(r.maturity){const s=String(r.maturity);const m=s.match(/(\d{4})/);if(m)mat=m[1];}
   else if(r.matYear)mat=String(r.matYear);
   return name+(cpn?' '+cpn+'%':'')+(mat?' '+mat:'');
-}  // MM-DD
+}
+// Libellé tenant en max caractères : on raccourcit le nom de l'émetteur (…) en gardant coupon et année de maturité
+function bondLabelFit(r,max){const full=bondLabel(r);if(full.length<=max)return full;
+  const name=r.issue||'',suf=full.slice(name.length);return name.slice(0,Math.max(4,max-suf.length-1)).trimEnd()+'…'+suf}
+function bondCell(row,max){return`<span title="${esc(bondLabel(row))}">${esc(bondLabelFit(row,max||28))}</span>`}
+// Liste d'obligations : coupure entre deux libellés (jamais au milieu), « +N » pour le reste, liste complète au survol
+function bondListCell(list,max){const out=[];let len=0;for(const b of list){if(out.length&&len+2+b.length>max)break;out.push(b);len+=(out.length>1?2:0)+b.length}
+  const more=list.length-out.length;return`<span title="${esc(list.join(', '))}">${esc(out.join(', '))}${more?' <span style="color:#64748b">+'+more+'</span>':''}</span>`}  // MM-DD
 
 // ═══════════════════════════════════════════════════════════════════════
 // RENDERING UTILS
@@ -603,7 +613,7 @@ const grpCols=[
   {header:'Résiduel',val:r=>r.wtdResidual,fmt:v=>fP(v),clr:true}];
 
 const bndCols=[
-  {header:'Issue',val:r=>bondLabel(r),left:true,fmt:(v,row)=>esc((v||'').substring(0,28))+(row&&row.leftIndex?' <span style="color:#f59e0b" title="Sortie de l\'index (rebalancement)">⏏</span>':'')},
+  {header:'Issue',val:r=>bondLabel(r),left:true,fmt:(v,row)=>bondCell(row)+(row&&row.leftIndex?' <span style="color:#f59e0b" title="Sortie de l\'index (rebalancement)">⏏</span>':'')},
   {header:'Secteur',val:r=>r.sector,left:true,fmt:v=>esc((v||'').substring(0,14))},
   {header:'Région',val:r=>r.region,left:true,fmt:v=>esc((v||'').substring(0,13))},
   {header:'Poids(%)',val:r=>r.weight,fmt:v=>fmt(v,2)},
@@ -627,7 +637,7 @@ const issuerCols=[
   {header:'Devise',val:r=>r.bondCcy,left:true,fmt:v=>esc(v)},
   {header:'Poids(%)',val:r=>r.weight,fmt:v=>fmt(v,2)},
   {header:'#Bonds',val:r=>r.count,fmt:v=>String(v)},
-  {header:'Obligations',val:r=>r.bonds.join(', '),left:true,fmt:v=>esc((v||'').substring(0,50))},
+  {header:'Obligations',val:r=>r.bonds.join(', '),left:true,fmt:(v,row)=>bondListCell(row.bonds,50)},
   {header:'Total',val:r=>r.wtdTotal,fmt:v=>fP(v),clr:true,bg:true},
   {header:'Equity',val:r=>r.wtdEquity,fmt:v=>fP(v),clr:true},
   {header:'Gamma',val:r=>r.wtdGamma,fmt:v=>fP(v),clr:true},
@@ -1288,7 +1298,7 @@ function renderArbTab(p){
   else if(tab==='region')buildTable(c,grp,groupArb(rows,r=>r.region),'a'+p+'r',600);
   else if(tab==='issuer')buildTable(c,[{header:'Émetteur',val:r=>r.name,left:true,fmt:v=>esc((v||'').substring(0,24))},{header:'Devise',val:r=>r.bondCcy,left:true,fmt:v=>esc(v)},
     {header:'Poids(%)',val:r=>r.weight,fmt:v=>fmt(v,2)},{header:'#',val:r=>r.count,fmt:v=>String(v)},...arbLegCols()],groupArb(rows,r=>issuerName(r.issue)),'a'+p+'i',600);
-  else buildTable(c,[{header:'Issue',val:r=>bondLabel(r),left:true,fmt:(v,row)=>esc((v||'').substring(0,28))+(row&&row.ovr?' <span style="color:#3b82f6" title="Paramètres surchargés pour ce titre">✎</span>':'')},
+  else buildTable(c,[{header:'Issue',val:r=>bondLabel(r),left:true,fmt:(v,row)=>bondCell(row)+(row&&row.ovr?' <span style="color:#3b82f6" title="Paramètres surchargés pour ce titre">✎</span>':'')},
     {header:'Secteur',val:r=>r.sector,left:true,fmt:v=>esc((v||'').substring(0,14))},{header:'Poids(%)',val:r=>r.weight,fmt:v=>fmt(v,2)},
     {header:'Short%',val:r=>r.shortPct,fmt:v=>fmt(v,1)},{header:'Couv%',val:r=>r.hedgeRatio,fmt:v=>fmt(v,0)},{header:'Div%',val:r=>r.div,fmt:v=>fmt(v,2)},{header:'Empr%',val:r=>r.borrow,fmt:v=>fmt(v,2)},
     ...arbLegCols(),{header:'↗',val:r=>'',fmt:(v,row)=>pricerCell(row)}],[...rows].sort((x,y)=>y.aTotal-x.aTotal),'a'+p+'d',600)}

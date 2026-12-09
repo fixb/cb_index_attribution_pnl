@@ -46,6 +46,9 @@ let r=await byCcy();
 for(const x of Object.values(r))near(x.eqContrib+x.gammaContrib+x.creditContrib+x.vegaContrib+x.rateContrib+x.carryContrib+x.fxContrib+x.residual,x.totRetPct,1e-9,'identité '+x.bondCcy);
 // Maturité normalisée en ISO (cellDates)
 assert.strictEqual(r.USD.maturity,'2029-06-15','maturité ISO');
+// Libellés : le nom de l'émetteur est raccourci, jamais le coupon ni l'année de maturité ; série Excel → date
+const lab=await page.evaluate(()=>({fit:bondLabelFit({issue:'Super Micro Computer Inc Senior Unsecured',coupon:2.25,maturity:'2028-07-15'},28),serial:parseDateAny(47284)}));
+assert.ok(lab.fit.endsWith(' 2.25% 2028')&&lab.fit.length<=28,'libellé tronqué : '+lab.fit);assert.strictEqual(lab.serial,'2029-06-15','maturité série Excel');
 // Delta sur la parité : (60/100)×90×0.02 / 100 ×100 = 1.08 %
 near(r.USD.eqContrib,0.6*90*0.02/100*100,1e-9,'delta');
 near(r.USD.parityRetPct,2,1e-9,'parité %');
