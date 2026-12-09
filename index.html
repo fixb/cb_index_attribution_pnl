@@ -162,6 +162,23 @@
   .rf-clear{position:absolute;right:9px;cursor:pointer;color:#94a3b8;font-weight:700;font-size:16px;line-height:1}
   .rf-clear:hover{color:#ef4444}
 
+  /* Stratégie d'arbitrage */
+  .arb-section{margin-top:36px;padding-top:24px;border-top:1px solid #1e293b}
+  .arb-head{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+  .arb-head .arb-ico{width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,#14b8a6,#3b82f6);display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:800;color:#fff}
+  .arb-head h2{font-size:18px;font-weight:800;letter-spacing:-0.3px}
+  .arb-sub{font-size:12px;color:#64748b;margin-bottom:16px}
+  .arb-params{margin:0 0 20px}
+  .arb-in-wrap{display:flex;align-items:center;gap:6px;background:#0f172a;border:1px solid #334155;border-radius:6px;padding:4px 8px}
+  .arb-in-wrap:focus-within{border-color:#3b82f6}
+  .arb-in-wrap .lbl{font-size:11px;color:#94a3b8;font-weight:600}
+  .arb-in-wrap input{border:none;background:transparent;color:#e2e8f0;width:56px;padding:2px 4px;font-family:'JetBrains Mono',monospace;font-size:13px;text-align:right;outline:none}
+  .arb-in-wrap .unit{font-size:10px;color:#64748b}
+  .arb-ck{display:flex;align-items:center;gap:6px;font-size:12px;color:#94a3b8;cursor:pointer;user-select:none}
+  .arb-ck input{accent-color:#3b82f6;cursor:pointer}
+  .wf-full .waterfall{height:150px}
+  .wf-full .wf-bar{min-width:18px}
+
   .pos{color:#22c55e}.neg{color:#ef4444}.neu{color:#94a3b8}
   .bg-pos{background:rgba(34,197,94,0.08)}.bg-neg{background:rgba(239,68,68,0.08)}
   .hidden{display:none}
@@ -209,6 +226,7 @@
       <div class="wf-row"><div class="wf-half"><div class="waterfall-box"><div class="waterfall-title">Attribution Théorique (bps)</div><div class="waterfall" id="dWfTheo"></div></div></div><div class="wf-half hidden" id="dWfRealHalf"><div class="waterfall-box"><div class="waterfall-title">Réconciliation</div><div class="waterfall" id="dWfRecon"></div></div></div></div>
       <div class="tabs" id="dTabs"><button class="tab active" data-tab="sector">Par Secteur</button><button class="tab" data-tab="region">Par Région</button><button class="tab" data-tab="issuer">Par Émetteur</button><button class="tab" data-tab="top">Top / Bottom</button><button class="tab" data-tab="detail">Détail</button><div class="tab-spacer"></div><button class="export-btn xl" id="dExportXL">↓ Excel</button><button class="export-btn" id="dExportCSV">↓ CSV</button></div>
       <div id="dTabContent"></div>
+      <div id="dArbHost"></div>
     </div>
     <div id="dEmpty" class="empty"><div class="icon">📅</div><div class="title">Chargez deux fichiers UCBINDEX (T₀ et T₁)</div><div>Formats : .xls, .xlsx</div></div>
   </div>
@@ -257,6 +275,7 @@
       </div>
       <div id="mRegionFilterBar" class="region-filter hidden"></div>
       <div id="mTabContent"></div>
+      <div id="mArbHost"></div>
     </div>
     <div id="mEmpty" class="empty"><div class="icon">📊</div><div class="title">Chargez les fichiers quotidiens du mois</div><div>Minimum 2 fichiers pour commencer le calcul</div></div>
   </div>
@@ -277,7 +296,16 @@
       <strong>Pondération</strong> = Poids(t0) / 100 × contribution<br>
       <strong>Sortants (rebalancement)</strong> = rebalancement mensuel effectif le 2ᵉ mercredi au soir ; les titres présents en t₀ mais absents en t₁ sont pricés via le fichier annexe (index broad) s'il est chargé ; sinon leur poids non couvert est signalé<br>
       <strong>Cumulé mensuel</strong> = chaînage géométrique Π(1+r&#11388;)−1, contributions quotidiennes ajustées par lissage de Carino (k&#11388; = [ln(1+r&#11388;)/r&#11388;] / [ln(1+R)/R]) pour qu'elles somment au total composé<br>
-      <strong>Écart</strong> = Perf réelle − Total théorique composé : rebalancement, coupons détachés, décalage des snapshots
+      <strong>Écart</strong> = Perf réelle − Total théorique composé : rebalancement, coupons détachés, décalage des snapshots<br><br>
+      <strong>Stratégie d'arbitrage (long CB / short action)</strong> — chaque CB de l'index est détenue avec une vente à découvert de l'action, recalibrée chaque jour sur le delta T₀. Rendement en % du prix CB T₀, mêmes pondérations et même chaînage Carino que l'index.<br>
+      Part vendue à découvert <strong>q</strong> = h × (Delta/100) × Parité₀ / CB₀, h = ratio de couverture (100 % = delta neutre ; surcharge possible par ISIN)<br>
+      <strong>Couverture delta</strong> = −q × ΔAction/Action (repli sur ΔParité/Parité si le cours manque). Equity CB + Couverture = (1−h) × Equity + h × écart parité/action (change action/obligation, ratio de conversion)<br>
+      <strong>Dividendes</strong> = −q × rendement du dividende × jours/365 (payés au prêteur sur le short)<br>
+      <strong>Emprunt du titre</strong> = −q × coût d'emprunt × jours/365<br>
+      <strong>Rémunération du short</strong> = +q × (taux sans risque − décote) × jours/365, sur le produit de la vente<br>
+      <strong>Financement</strong> = −(taux sans risque + spread) × jours/365, la CB étant financée en repo (désactivable). Taux sans risque = niveau de la devise de l'obligation à T₀ dans le tableau de taux (0 s'il manque, signalé)<br>
+      <strong>Couvertures optionnelles</strong> : change (défaut : le rendement est calculé en devise locale, sans jambe FX), taux et crédit (la jambe correspondante est neutralisée)<br>
+      Gamma, Vega, Carry et, sauf couverture, Crédit, Taux et FX sont repris de l'attribution de l'index. <strong>Résiduel</strong> = rendement CB − Σ jambes CB, identique à celui de l'index (hors terme croisé FX si le change est couvert)
     </div>
   </details>
 </div>
@@ -426,7 +454,8 @@ function computeAttr(t0,t1,aux,rateMoves,d0,d1){
     const fxC=validP?(fx-1)*100:0;
     const totRetPct=validP?((1+(cbRetPct+carryC)/100)*fx-1)*100:0; // rendement total en devise index
     const res=totRetPct-(eqC+gaC+sC+vC+rC+carryC+fxC);const w=(b0.weight||0)/100;
-    results.push({...b0,leftIndex,cbPrice_t1:b1.cbPrice,eqPrice_t1:b1.eqPrice,spread_t1:b1.creditSpread,ivol_t1:b1.impliedVol,weight_t1:leftIndex?0:b1.weight,
+    const eqValid=!!(b0.eqPrice&&!isNaN(b0.eqPrice)&&b0.eqPrice!==0&&b1.eqPrice&&!isNaN(b1.eqPrice));
+    results.push({...b0,leftIndex,validP:!!validP,eqValid,cbPrice_t1:b1.cbPrice,eqPrice_t1:b1.eqPrice,spread_t1:b1.creditSpread,ivol_t1:b1.impliedVol,weight_t1:leftIndex?0:b1.weight,
       cbPnl,cbRetPct,totRetPct,eqRetPct:eqR,parityRetPct:parR,days,eqContrib:eqC,gammaContrib:gaC,creditContrib:sC,vegaContrib:vC,rateContrib:rC,rateChange:dr,carryContrib:carryC,fxContrib:fxC,
       spreadChange:(b1.creditSpread||0)-(b0.creditSpread||0),volChange:(b1.impliedVol||0)-(b0.impliedVol||0),
       rateDurEff:rateSens==='rho'?null:rDur,residual:res,w,wtdTotal:w*totRetPct,wtdEquity:w*eqC,wtdGamma:w*gaC,wtdCredit:w*sC,wtdVega:w*vC,wtdRate:w*rC,wtdCarry:w*carryC,wtdFX:w*fxC,wtdResidual:w*res});});
@@ -646,7 +675,7 @@ function renderDaily(){
   document.getElementById('dStatsBar').innerHTML=`<span>↑ <strong class="pos">${t.nPos}</strong></span><span>↓ <strong class="neg">${t.nNeg}</strong></span><span>Eq wtd: <strong class="${cc(t.avgEqRet)}">${p2(t.avgEqRet)}</strong></span>${hasR?'<span>Écart: <strong style="color:#f59e0b">'+fP(gap)+' bps</strong></span>':''}`;
   renderWF('dWfTheo',[{label:'Equity',v:t.wtdEquity},{label:'Gamma',v:t.wtdGamma},{label:'Crédit',v:t.wtdCredit},{label:'Vega',v:t.wtdVega},{label:'Taux',v:t.wtdRate},{label:'Carry',v:t.wtdCarry},{label:'FX',v:t.wtdFX},{label:'Résiduel',v:t.wtdResidual},{label:'TOTAL',v:t.wtdTotal,isTotal:true}]);
   const rh=document.getElementById('dWfRealHalf');if(hasR){rh.classList.remove('hidden');renderWF('dWfRecon',[{label:'Equity',v:t.wtdEquity},{label:'Gamma',v:t.wtdGamma},{label:'Crédit',v:t.wtdCredit},{label:'Vega',v:t.wtdVega},{label:'Taux',v:t.wtdRate},{label:'Carry',v:t.wtdCarry},{label:'FX',v:t.wtdFX},{label:'Rés.',v:t.wtdResidual},{label:'Écart',v:gap,isGap:true},{label:'RÉEL',v:dRealPerf,isTotal:true}]);}else rh.classList.add('hidden');
-  renderDailyTab();}
+  renderDailyTab();renderArb('d');}
 
 function renderDailyTab(){if(!dData)return;const{results}=dData;const c=document.getElementById('dTabContent');const s=[...results].sort((a,b)=>b.wtdTotal-a.wtdTotal);
   if(dTab==='sector')buildTable(c,grpCols,groupBy(results,'sector'),'ds',600);
@@ -656,7 +685,7 @@ function renderDailyTab(){if(!dData)return;const{results}=dData;const c=document
   else if(dTab==='detail')buildTable(c,bndCols,s,'dd',600);}
 
 let currentMode='daily';
-function renderCurrentTab(){if(currentMode==='daily')renderDailyTab();else renderMonthlyTab();}
+function renderCurrentTab(){if(currentMode==='daily'){renderDailyTab();renderArbTab('d')}else{renderMonthlyTab();renderArbTab('m')}}
 
 // Daily events
 function setupDrop(zId,iId,nId,hId,side){
@@ -865,7 +894,7 @@ function renderMonthly(){
 
   // Chart
   renderCumChart(daily);
-  renderMonthlyTab();}
+  renderMonthlyTab();renderArb('m');}
 
 function renderCumChart(daily){
   const labels=daily.map(d=>shortDate(d.date));
@@ -1104,6 +1133,183 @@ document.querySelectorAll('#mTabs .tab').forEach(b=>{b.addEventListener('click',
 document.getElementById('mExportCSV').addEventListener('click',()=>{if(mCumData)exportCSV(mCumData.bonds,false)});
 
 // ═══════════════════════════════════════════════════════════════════════
+// STRATÉGIE D'ARBITRAGE — long CB / short action (delta neutre recalibré chaque jour)
+// ═══════════════════════════════════════════════════════════════════════
+// Toutes les jambes sont en % du prix CB T₀ (comme l'index), pondérées par le poids T₀.
+// q = part de la valeur CB vendue à découvert = h × Δ/100 × Parité₀ / CB₀.
+const ARB_DEF={hedge:100,div:0,borrow:0.35,finSpread:50,rebSpread:25,finance:true,fxHedge:true,rateHedge:false,creditHedge:false};
+let arbP={...ARB_DEF},arbIsinText='',arbIsin={};
+const ARB_LEGS=['aTotal','aEquity','aHedge','aGamma','aCredit','aVega','aRate','aCarry','aFX','aDiv','aBorrow','aRebate','aFunding','aResidual'];
+const ARB_LBL={aTotal:'Total',aEquity:'Equity CB',aHedge:'Couv. delta',aGamma:'Gamma',aCredit:'Crédit',aVega:'Vega',aRate:'Taux',aCarry:'Carry',aFX:'FX',
+  aDiv:'Dividendes',aBorrow:'Emprunt titre',aRebate:'Rémun. short',aFunding:'Financement',aResidual:'Résiduel'};
+const ARB_SHORT={aEquity:'Eq. CB',aHedge:'Couv. Δ',aDiv:'Div.',aBorrow:'Empr.',aRebate:'Rémun.',aFunding:'Financ.',aResidual:'Rés.'};
+const ARB_NUM_KEYS=['hedge','div','borrow','finSpread','rebSpread'],ARB_BOOL_KEYS=['finance','fxHedge','rateHedge','creditHedge'];
+const arbNum=v=>{const x=parseFloat(String(v??'').trim().replace(',','.'));return isNaN(x)?null:x};
+// Surcharges par titre collées depuis Excel : ISIN (ou MACE ID), Div (%), Emprunt (%), Couverture (% du delta), colonnes vides = défaut.
+// En-tête facultatif (repéré par les mots div / borrow|emprunt|prêt / hedge|couv) ; sinon ordre ISIN, Div, Emprunt, Couverture.
+function parseArbIsin(text){
+  const out={};let cols={div:1,borrow:2,hedge:3};
+  String(text||'').split(/\r?\n/).map(l=>l.replace(/\s+$/,'')).filter(l=>l.trim()).forEach((l,i)=>{
+    const delim=l.includes('\t')?'\t':l.includes(';')?';':/\s+/;const tok=l.trim().split(delim).map(t=>t.trim());
+    const key=(tok[0]||'').toUpperCase();
+    if(i===0&&!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(key)&&!/^\d+$/.test(key)){
+      const f=re=>tok.findIndex(t=>re.test(t));const d=f(/div/i),b=f(/borrow|emprunt|pr[eê]t|fee/i),h=f(/hedge|couv|ratio/i);
+      cols={div:d>0?d:-1,borrow:b>0?b:-1,hedge:h>0?h:-1};return}
+    if(!key)return;const g=k=>cols[k]>0?arbNum(tok[cols[k]]):null;
+    const o={div:g('div'),borrow:g('borrow'),hedge:g('hedge')};if(o.div!=null||o.borrow!=null||o.hedge!=null)out[key]=o});
+  return out}
+function arbOverride(r){return arbIsin[(r.isin||'').toUpperCase()]||arbIsin[String(r.maceId)]||null}
+function arbParamsFor(r){const o=arbOverride(r)||{};const pick=k=>o[k]!=null?o[k]:arbP[k];return{hedge:pick('hedge'),div:pick('div'),borrow:pick('borrow'),ovr:!!arbOverride(r)}}
+function arbRf(ccy,d0){const sc=rateSeriesCcy(ccy);return(sc!=null&&d0)?rateLevelAt(sc,d0):null}
+
+// results : sortie de computeAttr pour une période [d0, d0+days]
+function computeArb(results,d0){
+  return results.map(r=>{
+    const p=arbParamsFor(r),yr=(r.days||0)/365,w=r.w||0;
+    const q=(r.validP&&r.cbPrice>0)?(p.hedge/100)*((isNaN(r.delta)?0:r.delta||0)/100)*((isNaN(r.parity)?0:r.parity||0))/r.cbPrice:0;
+    const hedgeRet=r.eqValid?r.eqRetPct:r.parityRetPct; // le short gagne le rendement de l'action
+    const rf=arbRf(r.bondCcy,d0),rfv=rf==null?0:rf;
+    const L={aEquity:r.eqContrib,aHedge:-q*hedgeRet,aGamma:r.gammaContrib,
+      aCredit:arbP.creditHedge?0:r.creditContrib,aVega:r.vegaContrib,aRate:arbP.rateHedge?0:r.rateContrib,aCarry:r.carryContrib,
+      aFX:arbP.fxHedge?0:r.fxContrib,
+      aDiv:-q*p.div*yr,aBorrow:-q*p.borrow*yr,aRebate:q*(rfv-arbP.rebSpread/100)*yr,
+      aFunding:(r.validP&&arbP.finance)?-(rfv+arbP.finSpread/100)*yr:0};
+    // Rendement CB : en devise locale si le change est couvert, sinon en devise index (comme l'attribution de l'index)
+    const base=!r.validP?0:arbP.fxHedge?r.cbRetPct+r.carryContrib:r.totRetPct;
+    L.aResidual=base-(r.eqContrib+r.gammaContrib+r.creditContrib+r.vegaContrib+r.rateContrib+r.carryContrib+(arbP.fxHedge?0:r.fxContrib));
+    const ret=Object.values(L).reduce((a,b)=>a+b,0);
+    const o={maceId:r.maceId,isin:r.isin,issue:r.issue,sector:r.sector,region:r.region,bondCcy:r.bondCcy,coupon:r.coupon,maturity:r.maturity,
+      weight:r.weight,w,delta:r.delta,leftIndex:r.leftIndex,cbPnl:r.cbPnl,hedgeRetPct:r.validP?hedgeRet:0,
+      hedgeRatio:p.hedge,div:p.div,borrow:p.borrow,ovr:p.ovr,rf,shortPct:q*100,arbRetPct:ret,aTotal:w*ret};
+    Object.keys(L).forEach(k=>o[k]=w*L[k]);return o})}
+function sumArb(rows){const t={};ARB_LEGS.forEach(k=>t[k]=rows.reduce((a,r)=>a+(r[k]||0),0));
+  t.n=rows.length;t.shortPct=rows.reduce((a,r)=>a+(r.w||0)*(r.shortPct||0),0);t.wSum=rows.reduce((a,r)=>a+(r.w||0),0);
+  t.rfCov=t.wSum?rows.reduce((a,r)=>a+(r.rf!=null?(r.w||0):0),0)/t.wSum*100:0;return t}
+function groupArb(rows,keyFn){const g={};rows.forEach(r=>{const k=keyFn(r)||'Unknown';
+  if(!g[k]){g[k]={name:k,sector:r.sector||'',region:r.region||'',bondCcy:r.bondCcy||'',weight:0,count:0,bonds:[]};ARB_LEGS.forEach(l=>g[k][l]=0)}
+  const x=g[k];x.weight+=r.weight||0;x.count++;x.bonds.push(bondLabel(r));ARB_LEGS.forEach(l=>x[l]+=r[l]||0)});
+  return Object.values(g).sort((a,b)=>b.aTotal-a.aTotal)}
+
+// Mensuel : attribution arbitrage jour par jour, chaînée (Carino) sur le rendement de la stratégie
+function computeArbMonthly(daily){
+  const days=daily.map(d=>{const rows=computeArb(d.results,d.from);return{date:d.date,from:d.from,rows,...sumArb(rows)}});
+  const R=days.reduce((p,d)=>p*(1+d.aTotal/100),1)-1;const kR=Math.abs(R)<1e-12?1:Math.log(1+R)/R;
+  days.forEach(d=>{const r=d.aTotal/100;d.carino=(Math.abs(r)<1e-12?1:Math.log(1+r)/r)/kR});
+  const t={};ARB_LEGS.forEach(k=>t[k]=days.reduce((a,d)=>a+d.carino*d[k],0));
+  t.shortPct=days.length?days.reduce((a,d)=>a+d.shortPct,0)/days.length:0;t.rfCov=days.length?days.reduce((a,d)=>a+d.rfCov,0)/days.length:0;
+  const cum={};days.forEach(d=>d.rows.forEach(r=>{
+    if(!cum[r.maceId]){cum[r.maceId]={...r,weight:0,nDays:0,cbPnl:0,shortPct:0,hedgeRetPct:0,leftIndex:false};ARB_LEGS.forEach(k=>cum[r.maceId][k]=0)}
+    const c=cum[r.maceId];c.weight+=r.weight||0;c.nDays++;c.cbPnl+=r.cbPnl||0;c.shortPct+=r.shortPct||0;c.hedgeRetPct+=r.hedgeRetPct||0;
+    ARB_LEGS.forEach(k=>c[k]+=d.carino*(r[k]||0))}));
+  const bonds=Object.values(cum);bonds.forEach(c=>{c.weight/=c.nDays;c.shortPct/=c.nDays});
+  return{days,t,bonds}}
+
+// ───────── Rendu ─────────
+let arbData={d:null,m:null},arbTab={d:'sector',m:'daily'};
+function arbSectionHTML(p){
+  const num=(k,lbl,unit,title)=>`<label class="arb-in-wrap" title="${title}"><span class="lbl">${lbl}</span><input type="text" class="arb-in" data-k="${k}" value="${arbP[k]}"><span class="unit">${unit}</span></label>`;
+  const ck=(k,lbl,title)=>`<label class="arb-ck" title="${title}"><input type="checkbox" class="arb-cb" data-k="${k}" ${arbP[k]?'checked':''}>${lbl}</label>`;
+  const tabs=(p==='m'?[['daily','Jour par Jour']]:[]).concat([['sector','Par Secteur'],['region','Par Région'],['issuer','Par Émetteur'],['detail','Détail']]);
+  return`<div class="arb-section" id="${p}ArbSection">
+    <div class="arb-head"><div class="arb-ico">⚖</div><h2>Stratégie d'arbitrage — long CB / short action</h2></div>
+    <div class="arb-sub">Chaque CB de l'index couverte par une vente à découvert de l'action, recalibrée chaque jour sur le delta T₀${p==='m'?' ; jours chaînés géométriquement (Carino)':''}. Contributions en bps du prix CB.</div>
+    <details class="rates-box arb-params" id="${p}ArbParams"><summary>⚙ Paramètres de la stratégie <span class="rates-status" id="${p}ArbStatus"></span></summary>
+      <div class="rates-body">
+        <div class="rates-row">
+          ${num('hedge','Couverture','% du Δ','Ratio de couverture : 100 % = delta neutre')}
+          ${num('div','Dividende','%/an','Rendement du dividende par défaut, payé sur le short')}
+          ${num('borrow','Emprunt titre','%/an','Coût d\'emprunt du titre par défaut')}
+          ${num('rebSpread','Décote rémun. short','bp','Rémunération du produit de la vente = taux sans risque − décote')}
+          ${num('finSpread','Spread financement','bp','Financement de la CB = taux sans risque + spread')}
+        </div>
+        <div class="rates-row">
+          ${ck('finance','CB financée (repo)','Déduit le coût de financement de la position longue')}
+          ${ck('fxHedge','Change couvert','Rendement en devise locale, sans jambe FX')}
+          ${ck('rateHedge','Taux couverts','Neutralise la jambe taux (swap / future)')}
+          ${ck('creditHedge','Crédit couvert','Neutralise la jambe crédit (CDS)')}
+        </div>
+        <div class="rates-note">Surcharges par titre (optionnel, partagées entre les deux modes) — collez depuis Excel : <code>ISIN</code> (ou MACE ID), <code>Div</code> (%), <code>Emprunt</code> (%), <code>Couverture</code> (% du delta) ; une colonne vide reprend le défaut. Taux sans risque lus dans le tableau de niveaux de la section Taux.</div>
+        <textarea class="arb-isin" placeholder="ISIN&#9;Div&#9;Emprunt&#9;Couverture&#10;US0000000001&#9;1.2&#9;0.5&#9;100&#10;FR0000000002&#9;0&#9;3.5&#9;80"></textarea>
+      </div>
+    </details>
+    <div class="cards" id="${p}ArbCards"></div>
+    <div class="stats-bar" id="${p}ArbStats"></div>
+    <div class="wf-row"><div class="wf-half wf-full"><div class="waterfall-box"><div class="waterfall-title">Attribution de la stratégie (bps)</div><div class="waterfall" id="${p}ArbWf"></div></div></div></div>
+    <div class="tabs" id="${p}ArbTabs">${tabs.map(([k,l])=>`<button class="tab ${arbTab[p]===k?'active':''}" data-tab="${k}">${l}</button>`).join('')}</div>
+    <div id="${p}ArbTabContent"></div>
+  </div>`}
+function setupArbSection(p){
+  const host=document.getElementById(p+'ArbHost');host.innerHTML=arbSectionHTML(p);
+  host.querySelector('textarea.arb-isin').value=arbIsinText;
+  host.querySelectorAll('input.arb-in').forEach(inp=>{
+    inp.addEventListener('change',()=>{const k=inp.dataset.k;const v=arbNum(inp.value);arbP[k]=v==null?ARB_DEF[k]:v;
+      document.querySelectorAll(`input.arb-in[data-k="${k}"]`).forEach(x=>x.value=arbP[k]);saveArbPrefs();rerenderArb()});
+    inp.addEventListener('keydown',e=>{if(e.key==='Enter')inp.blur()})});
+  host.querySelectorAll('input.arb-cb').forEach(cb=>cb.addEventListener('change',()=>{const k=cb.dataset.k;arbP[k]=cb.checked;
+    document.querySelectorAll(`input.arb-cb[data-k="${k}"]`).forEach(x=>x.checked=arbP[k]);saveArbPrefs();rerenderArb()}));
+  host.querySelector('textarea.arb-isin').addEventListener('input',e=>{arbIsinText=e.target.value;arbIsin=parseArbIsin(arbIsinText);
+    document.querySelectorAll('textarea.arb-isin').forEach(t=>{if(t!==e.target)t.value=arbIsinText});saveArbPrefs();rerenderArb()});
+  host.querySelectorAll(`#${p}ArbTabs .tab`).forEach(b=>b.addEventListener('click',()=>{
+    host.querySelectorAll(`#${p}ArbTabs .tab`).forEach(x=>x.classList.remove('active'));b.classList.add('active');arbTab[p]=b.dataset.tab;renderArbTab(p)}))}
+function saveArbPrefs(){try{localStorage.setItem('cbattr_arb',JSON.stringify({p:arbP,isin:arbIsinText}))}catch(e){}}
+function rerenderArb(){if(dData)renderArb('d');if(mCumData)renderArb('m')}
+function arbStatusText(p,t,rows){
+  const nO=rows.filter(r=>r.ovr).length;
+  const parts=[`Couverture ${arbP.hedge}% du Δ`,`div ${arbP.div}%`,`emprunt ${arbP.borrow}%`,`rémun. short rf−${arbP.rebSpread}bp`,
+    arbP.finance?`financement rf+${arbP.finSpread}bp`:'CB non financée',arbP.fxHedge?'change couvert':'change ouvert'];
+  if(arbP.rateHedge)parts.push('taux couverts');if(arbP.creditHedge)parts.push('crédit couvert');
+  if(Object.keys(arbIsin).length)parts.push(`${Object.keys(arbIsin).length} surcharges (${nO} titres appariés)`);
+  let warn=false;if(t.rfCov<99.95){parts.push(`⚠ taux sans risque connu pour ${t.rfCov.toFixed(1)}% du poids (0 % ailleurs)`);warn=true}
+  return{text:parts.join(' · '),cls:warn?'warn':'ok'}}
+function renderArb(p){
+  if(!document.getElementById(p+'ArbSection'))setupArbSection(p);
+  let t,rows;
+  if(p==='d'){rows=computeArb(dData.results,dDates.t0);t=sumArb(rows);arbData.d={rows,t}}
+  else{const m=computeArbMonthly(mCumData.daily);arbData.m=m;t=m.t;rows=m.bonds}
+  const st=arbStatusText(p,t,rows);setRateStatus(p+'ArbStatus',st.text,st.cls);
+  const cost=t.aDiv+t.aBorrow+t.aRebate;
+  renderCards(p+'ArbCards',[{label:'Total Arbitrage',value:t.aTotal,sub:p==='m'?arbData.m.days.length+' jours composés':rows.length+' positions'},
+    {label:'Equity net',value:t.aEquity+t.aHedge,sub:'CB Δ '+fP(t.aEquity)+' / couv. '+fP(t.aHedge)},{label:'Gamma',value:t.aGamma},{label:'Vega',value:t.aVega},
+    {label:'Crédit',value:t.aCredit,sub:arbP.creditHedge?'couvert':''},{label:'Taux',value:t.aRate,sub:arbP.rateHedge?'couverts':''},{label:'Carry',value:t.aCarry},
+    {label:'Coûts du short',value:cost,sub:'div '+fP(t.aDiv)+' · empr. '+fP(t.aBorrow)+' · rémun. '+fP(t.aRebate)},
+    {label:'Financement',value:t.aFunding},{label:'FX',value:t.aFX,sub:arbP.fxHedge?'couvert':''},{label:'Résiduel',value:t.aResidual,sub:'Theta/convexité/autre'}]);
+  const idx=p==='d'?sumResults(dData.results).wtdTotal:monthlyTotals(mCumData.daily).wtdTotal;
+  document.getElementById(p+'ArbStats').innerHTML=`<span>Short moyen : <strong style="color:#e2e8f0">${fmt(t.shortPct,1)}%</strong> de la valeur CB</span>`+
+    `<span>Equity CB : <strong class="${cc(t.aEquity)}">${fP(t.aEquity)}</strong> bps</span><span>Couverture : <strong class="${cc(t.aHedge)}">${fP(t.aHedge)}</strong> bps</span>`+
+    `<span>Index : <strong class="${cc(idx)}">${fP(idx)}</strong> bps</span><span>Arbitrage − Index : <strong class="${cc(t.aTotal-idx)}">${fP(t.aTotal-idx)}</strong> bps</span>`;
+  renderWF(p+'ArbWf',ARB_LEGS.filter(k=>k!=='aTotal').map(k=>({label:ARB_SHORT[k]||ARB_LBL[k],v:t[k]})).concat([{label:'TOTAL',v:t.aTotal,isTotal:true}]));
+  renderArbTab(p)}
+const arbLegCols=()=>ARB_LEGS.map(k=>({header:ARB_LBL[k],val:r=>r[k],fmt:v=>fP(v),clr:true,bg:k==='aTotal'}));
+function renderArbTab(p){
+  const c=document.getElementById(p+'ArbTabContent');const a=arbData[p];if(!c||!a)return;const tab=arbTab[p];const rows=p==='d'?a.rows:a.bonds;
+  const grp=[{header:'Nom',val:r=>r.name,left:true,fmt:v=>esc(v)},{header:'Poids(%)',val:r=>r.weight,fmt:v=>fmt(v,2)},{header:'#',val:r=>r.count,fmt:v=>String(v)},...arbLegCols()];
+  if(tab==='daily')buildTable(c,[{header:'Date',val:r=>r.date,left:true,fmt:v=>v},...arbLegCols(),{header:'Short%',val:r=>r.shortPct,fmt:v=>fmt(v,1)}],a.days,'a'+p+'daily',500);
+  else if(tab==='sector')buildTable(c,grp,groupArb(rows,r=>r.sector),'a'+p+'s',600);
+  else if(tab==='region')buildTable(c,grp,groupArb(rows,r=>r.region),'a'+p+'r',600);
+  else if(tab==='issuer')buildTable(c,[{header:'Émetteur',val:r=>r.name,left:true,fmt:v=>esc((v||'').substring(0,24))},{header:'Devise',val:r=>r.bondCcy,left:true,fmt:v=>esc(v)},
+    {header:'Poids(%)',val:r=>r.weight,fmt:v=>fmt(v,2)},{header:'#',val:r=>r.count,fmt:v=>String(v)},...arbLegCols()],groupArb(rows,r=>issuerName(r.issue)),'a'+p+'i',600);
+  else buildTable(c,[{header:'Issue',val:r=>bondLabel(r),left:true,fmt:(v,row)=>esc((v||'').substring(0,28))+(row&&row.ovr?' <span style="color:#3b82f6" title="Paramètres surchargés pour ce titre">✎</span>':'')},
+    {header:'Secteur',val:r=>r.sector,left:true,fmt:v=>esc((v||'').substring(0,14))},{header:'Poids(%)',val:r=>r.weight,fmt:v=>fmt(v,2)},
+    {header:'Short%',val:r=>r.shortPct,fmt:v=>fmt(v,1)},{header:'Couv%',val:r=>r.hedgeRatio,fmt:v=>fmt(v,0)},{header:'Div%',val:r=>r.div,fmt:v=>fmt(v,2)},{header:'Empr%',val:r=>r.borrow,fmt:v=>fmt(v,2)},
+    ...arbLegCols(),{header:'↗',val:r=>'',fmt:(v,row)=>pricerCell(row)}],[...rows].sort((x,y)=>y.aTotal-x.aTotal),'a'+p+'d',600)}
+
+// Export Excel : feuilles « Arbitrage » (paramètres, jambes, jour par jour en mensuel) et « Arbitrage Détail »
+function appendArbSheets(wb,p){
+  const a=arbData[p];if(!a)return;const t=a.t;const rows=p==='d'?a.rows:a.bonds;
+  const s=[['Stratégie d\'arbitrage — long CB / short action'],[],['Paramètre','Valeur'],['Couverture (% du delta)',arbP.hedge],['Dividende défaut (%/an)',arbP.div],['Emprunt titre défaut (%/an)',arbP.borrow],
+    ['Décote rémunération short (bp)',arbP.rebSpread],['Spread financement (bp)',arbP.finSpread],['CB financée',arbP.finance?'oui':'non'],['Change couvert',arbP.fxHedge?'oui':'non'],
+    ['Taux couverts',arbP.rateHedge?'oui':'non'],['Crédit couvert',arbP.creditHedge?'oui':'non'],['Surcharges par titre',Object.keys(arbIsin).length],[],
+    ['Jambe','Contribution (bps)'],...ARB_LEGS.filter(k=>k!=='aTotal').map(k=>[ARB_LBL[k],t[k]*100]),['Total Arbitrage',t.aTotal*100],['Short moyen (% valeur CB)',t.shortPct]];
+  if(p==='m'){s.push([],['Date',...ARB_LEGS.map(k=>ARB_LBL[k]+'(bps)'),'Short%']);a.days.forEach(d=>s.push([d.date,...ARB_LEGS.map(k=>d[k]*100),d.shortPct]))}
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s),'Arbitrage');
+  const det=[['Issue','ISIN','Secteur','Région','Devise',p==='d'?'Poids(%)':'Poids Moy(%)','Short%','Couv%','Div%','Emprunt%',...ARB_LEGS.map(k=>'Wtd '+ARB_LBL[k]+'(bps)')]];
+  [...rows].sort((x,y)=>y.aTotal-x.aTotal).forEach(r=>det.push([bondLabel(r),r.isin,r.sector,r.region,r.bondCcy,num0(r.weight),num0(r.shortPct),num0(r.hedgeRatio),num0(r.div),num0(r.borrow),...ARB_LEGS.map(k=>(r[k]||0)*100)]));
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(det),'Arbitrage Détail')}
+try{const sv=JSON.parse(localStorage.getItem('cbattr_arb')||'null');if(sv){
+  ARB_NUM_KEYS.forEach(k=>{if(typeof sv.p?.[k]==='number'&&!isNaN(sv.p[k]))arbP[k]=sv.p[k]});ARB_BOOL_KEYS.forEach(k=>{if(typeof sv.p?.[k]==='boolean')arbP[k]=sv.p[k]});
+  if(typeof sv.isin==='string'){arbIsinText=sv.isin;arbIsin=parseArbIsin(arbIsinText)}}}catch(e){}
+
+// ═══════════════════════════════════════════════════════════════════════
 // EXPORTS (Excel journalier & mensuel, CSV) — builders partagés
 // ═══════════════════════════════════════════════════════════════════════
 const LEG_HDR=['Total(bps)','Equity(bps)','Gamma(bps)','Crédit(bps)','Vega(bps)','Taux(bps)','Carry(bps)','FX(bps)','Résiduel(bps)'];
@@ -1136,6 +1342,7 @@ function exportDailyXL(){
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(bondDetailRows(dData.results,true)),'Détail Obligations');
   const rm=dailyRateMoves();const tRows=[['Devise','Δ taux (bp)']];Object.keys(rm).sort().forEach(c=>tRows.push([c,rm[c]]));
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(tRows),'Taux');
+  appendArbSheets(wb,'d');
   XLSX.writeFile(wb,`PnL_Attribution_${(dDates.t0||'T0').replace(/-/g,'')}_${(dDates.t1||'T1').replace(/-/g,'')}.xlsx`);}
 function exportMonthlyXL(){
   if(!mCumData)return;const daily=mCumData.daily;const bonds=mCumData.bonds;const wb=XLSX.utils.book_new();const t=monthlyTotals(daily);
@@ -1149,6 +1356,7 @@ function exportMonthlyXL(){
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(tRows),'Taux');
   appendGroupSheets(wb,bonds,'Poids Moy(%)');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(bondDetailRows(bonds,false)),'Détail Obligations');
+  appendArbSheets(wb,'m');
   XLSX.writeFile(wb,'PnL_Attribution_Monthly.xlsx');}
 document.getElementById('mExportXL').addEventListener('click',exportMonthlyXL);
 document.getElementById('dExportXL').addEventListener('click',exportDailyXL);
